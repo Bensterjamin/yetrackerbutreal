@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bully Tracker</title>
+    <style>
+        :root {
+            --bg-color: #121212;
+            --text-color: #f0f0f0;
+            --card-bg: #1e1e1e;
+            --accent: #ff4757;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+        h1 { text-align: center; }
+        .controls {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        button {
+            background-color: var(--accent);
+            color: white;
+            border: none;
+            padding: 1rem 2rem;
+            font-size: 1.2rem;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.1s;
+        }
+        button:active { transform: scale(0.98); }
+        button:disabled { background-color: #555; cursor: not-allowed; }
+        .last-checked { color: #888; font-size: 0.9rem; }
+        .article-card {
+            background-color: var(--card-bg);
+            padding: 1.5rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+            border-left: 5px solid gray;
+        }
+        .article-card h3 { margin-top: 0; }
+        .article-card a { color: #1e90ff; text-decoration: none; }
+        .article-card a:hover { text-decoration: underline; }
+        .meta {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            color: #aaa;
+            margin-top: 1rem;
+        }
+        .trust-High { border-left-color: #2ed573; }
+        .trust-Medium { border-left-color: #ffa502; }
+        .trust-Low { border-left-color: #ff4757; }
+        .trust-badge {
+            padding: 0.2rem 0.5rem;
+            border-radius: 4px;
+            font-weight: bold;
+            color: #121212;
+        }
+        .bg-High { background-color: #2ed573; }
+        .bg-Medium { background-color: #ffa502; }
+        .bg-Low { background-color: #ff4757; }
+        #loading { display: none; text-align: center; font-style: italic; }
+    </style>
+</head>
+<body>
+
+    <h1>🐻 "Bully" Album Tracker</h1>
+    
+    <div class="controls">
+        <button id="checkBtn" onclick="fetchUpdates()">Check for Updates</button>
+        <div class="last-checked" id="lastCheckedText">Never checked</div>
+    </div>
+
+    <div id="loading">Scouring the web for news...</div>
+    <div id="results"></div>
+
+    <script>
+        // Define trust levels based on source URLs
+        const HIGH_TRUST = ['billboard.com', 'rollingstone.com', 'pitchfork.com', 'complex.com', 'fader.com', 'variety.com'];
+        const LOW_TRUST = ['tmz.com', 'the-sun.com', 'dailymail.co.uk', 'pagesix.com', 'reddit.com'];
+
+        function getTrustLevel(url) {
+            const lowerUrl = url.toLowerCase();
+            if (HIGH_TRUST.some(domain => lowerUrl.includes(domain))) return 'High';
+            if (LOW_TRUST.some(domain => lowerUrl.includes(domain))) return 'Low';
+            return 'Medium'; // Default for standard news sites
+        }
+
+        async function fetchUpdates() {
+            const btn = document.getElementById('checkBtn');
+            const resultsDiv = document.getElementById('results');
+            const loadingDiv = document.getElementById('loading');
+            
+            btn.disabled = true;
+            loadingDiv.style.display = 'block';
+            resultsDiv.innerHTML = '';
+
+            // Get last checked time from LocalStorage
+            const lastCheckedStr = localStorage.getItem('bullyLastChecked');
+            const lastCheckedTime = lastCheckedStr ? new Date(lastCheckedStr) : new Date(0);
+
+            try {
+                // Using RSS2JSON as a free proxy to bypass CORS and read Google News
+                const query = encodeURIComponent('"Kanye West" AND "Bully" album');
+                const googleNewsUrl = `https://news.google.com/rss/search?q=${query}&hl=en-US&gl=US&ceid=US:en`;
+                const apiUrl = `https://api.rss2json.com/v1/api.json?rss_url=${encodeURIComponent(googleNewsUrl)}`;
+
+                const response = await fetch(apiUrl);
+                const data = await response.json();
+
+                if (data.status !== 'ok') {
+                    throw new Error("Failed to fetch news.");
+                }
+
+                // Filter articles that are newer than the last check
+                const newArticles = data.items.filter(item => {
+                    const pubDate = new Date(item.pubDate);
+                    return pubDate > lastCheckedTime;
+                });
+
+                if (newArticles.length === 0) {
+                    resultsDiv.innerHTML = '<p style="text-align: center;">No new updates since last time!</p>';
+                } else {
+                    newArticles.forEach(article => {
+                        const trust = getTrustLevel(article.link);
+                        const pubDate = new Date(article.pubDate).toLocaleString();
+
+                        const card = document.createElement('div');
+                        card.className = `article-card trust-${trust}`;
+                        card.innerHTML = `
+                            <h3><a href="${article.link}" target="_blank">${article.title}</a></h3>
+                            <p>${article.description || ''}</p>
+                            <div class="meta">
+                                <span>Published: ${pubDate}</span>
+                                <span class="trust-badge bg-${trust}">Trust: ${trust}</span>
+                            </div>
+                        `;
+                        resultsDiv.appendChild(card);
+                    });
+                }
+
+                // Update the last checked time to NOW
+                const now = new Date();
+                localStorage.setItem('bullyLastChecked', now.toISOString());
+                updateLastCheckedUI();
+
+            } catch (error) {
+                resultsDiv.innerHTML = `<p style="color: red; text-align: center;">Error: ${error.message}</p>`;
+            } finally {
+                btn.disabled = false;
+                loadingDiv.style.display = 'none';
+            }
+        }
+
+        function updateLastCheckedUI() {
+            const lastCheckedStr = localStorage.getItem('bullyLastChecked');
+            const textEl = document.getElementById('lastCheckedText');
+            if (lastCheckedStr) {
+                const date = new Date(lastCheckedStr);
+                textEl.innerText = `Last checked: ${date.toLocaleString()}`;
+            } else {
+                textEl.innerText = 'Never checked';
+            }
+        }
+
+        // Initialize UI on load
+        updateLastCheckedUI();
+    </script>
+</body>
+</html>
